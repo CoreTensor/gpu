@@ -7,7 +7,7 @@ SPDX-License-Identifier: CERN-OHL-S-2.0
 
 ## Project Overview
 
-gpu: GPU (command processor, VM, SIMD SM cluster, tile-based graphics pipeline, scanout) implementing the ordo ISA. See README.md.
+gpu: GPU (command processor, VM, SIMD SM cluster, tile-based graphics pipeline, scanout) implementing the ordo ISA. See README.md; architecture in DESIGN.md, future work in ROADMAP.md.
 
 **Language constraint:** VHDL-2008 only (Verilog only for ECP5 PLL wrappers).
 
