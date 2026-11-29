@@ -157,9 +157,11 @@ package gpu_gfx_pkg is
     );
 
     ---------------------------------------------------------------------------
-    -- Parameter buffer header (written per-draw, read by frag_dispatch)
+    -- Parameter buffer header (written per-draw, read by frag_dispatch).
+    -- RTL-internal; distinct from the ordo spec's pb_header_t (vertex
+    -- parameter block, generated into gpu_types_gen_pkg).
     ---------------------------------------------------------------------------
-    type pb_header_t is record
+    type pb_param_hdr_t is record
         tri_count     : std_logic_vector(15 downto 0);
         varying_count : std_logic_vector(5 downto 0);
         fs_addr       : std_logic_vector(63 downto 0);
@@ -167,7 +169,7 @@ package gpu_gfx_pkg is
         param_addr    : std_logic_vector(63 downto 0);
     end record;
 
-    constant PB_HEADER_INIT : pb_header_t := (
+    constant PB_PARAM_HDR_INIT : pb_param_hdr_t := (
         tri_count     => (others => '0'),
         varying_count => (others => '0'),
         fs_addr       => (others => '0'),
