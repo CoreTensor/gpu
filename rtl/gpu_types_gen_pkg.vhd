@@ -155,40 +155,87 @@ package gpu_types_gen_pkg is
     -- image_descriptor_t (from hw_struct 'image_descriptor')
     ---------------------------------------------------------------------------
     type image_descriptor_t is record
-        base_addr        : std_logic_vector(63 downto 0);
+        base             : std_logic_vector(63 downto 0);
         width            : std_logic_vector(15 downto 0);
         height           : std_logic_vector(15 downto 0);
-        stride           : std_logic_vector(31 downto 0);
-        fmt              : std_logic_vector(7 downto 0);
-        flags            : std_logic_vector(7 downto 0);
+        format           : std_logic_vector(7 downto 0);
+        mip_levels       : std_logic_vector(7 downto 0);
+        mip_offsets      : std_logic_vector(63 downto 0);
     end record image_descriptor_t;
 
     constant IMAGE_DESCRIPTOR_INIT : image_descriptor_t := (
-        base_addr        => (others => '0'),
+        base             => (others => '0'),
         width            => (others => '0'),
         height           => (others => '0'),
-        stride           => (others => '0'),
-        fmt              => (others => '0'),
-        flags            => (others => '0')
+        format           => (others => '0'),
+        mip_levels       => (others => '0'),
+        mip_offsets      => (others => '0')
     );
 
     ---------------------------------------------------------------------------
     -- sampler_descriptor_t (from hw_struct 'sampler_descriptor')
     ---------------------------------------------------------------------------
     type sampler_descriptor_t is record
-        filter_min       : std_logic_vector(7 downto 0);
-        filter_mag       : std_logic_vector(7 downto 0);
+        filter           : std_logic_vector(7 downto 0);
         wrap_u           : std_logic_vector(7 downto 0);
         wrap_v           : std_logic_vector(7 downto 0);
         border_color     : std_logic_vector(31 downto 0);
+        lod_bias         : std_logic_vector(15 downto 0);
+        min_lod          : std_logic_vector(7 downto 0);
+        max_lod          : std_logic_vector(7 downto 0);
     end record sampler_descriptor_t;
 
     constant SAMPLER_DESCRIPTOR_INIT : sampler_descriptor_t := (
-        filter_min       => (others => '0'),
-        filter_mag       => (others => '0'),
+        filter           => (others => '0'),
         wrap_u           => (others => '0'),
         wrap_v           => (others => '0'),
-        border_color     => (others => '0')
+        border_color     => (others => '0'),
+        lod_bias         => (others => '0'),
+        min_lod          => (others => '0'),
+        max_lod          => (others => '0')
+    );
+
+    ---------------------------------------------------------------------------
+    -- pb_header_t (from hw_struct 'pb_header')
+    ---------------------------------------------------------------------------
+    type pb_header_t is record
+        vertex_count     : std_logic_vector(31 downto 0);
+        vertex_stride    : std_logic_vector(15 downto 0);
+        varying_count    : std_logic_vector(15 downto 0);
+        varying_desc_0   : std_logic_vector(31 downto 0);
+        varying_desc_1   : std_logic_vector(31 downto 0);
+        varying_desc_2   : std_logic_vector(31 downto 0);
+        varying_desc_3   : std_logic_vector(31 downto 0);
+        varying_desc_4   : std_logic_vector(31 downto 0);
+        varying_desc_5   : std_logic_vector(31 downto 0);
+        varying_desc_6   : std_logic_vector(31 downto 0);
+        varying_desc_7   : std_logic_vector(31 downto 0);
+        varying_desc_8   : std_logic_vector(31 downto 0);
+        varying_desc_9   : std_logic_vector(31 downto 0);
+        varying_desc_10  : std_logic_vector(31 downto 0);
+        varying_desc_11  : std_logic_vector(31 downto 0);
+        varying_desc_12  : std_logic_vector(31 downto 0);
+        varying_desc_13  : std_logic_vector(31 downto 0);
+    end record pb_header_t;
+
+    constant PB_HEADER_INIT : pb_header_t := (
+        vertex_count     => (others => '0'),
+        vertex_stride    => (others => '0'),
+        varying_count    => (others => '0'),
+        varying_desc_0   => (others => '0'),
+        varying_desc_1   => (others => '0'),
+        varying_desc_2   => (others => '0'),
+        varying_desc_3   => (others => '0'),
+        varying_desc_4   => (others => '0'),
+        varying_desc_5   => (others => '0'),
+        varying_desc_6   => (others => '0'),
+        varying_desc_7   => (others => '0'),
+        varying_desc_8   => (others => '0'),
+        varying_desc_9   => (others => '0'),
+        varying_desc_10  => (others => '0'),
+        varying_desc_11  => (others => '0'),
+        varying_desc_12  => (others => '0'),
+        varying_desc_13  => (others => '0')
     );
 
 end package gpu_types_gen_pkg;

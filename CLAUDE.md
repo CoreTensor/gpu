@@ -32,9 +32,11 @@ make check RTL_BUILD=../rtl-build COMMON=../common   # live dependency checkouts
 
 ## ISA packages
 
-`rtl/gpu_isa_pkg.vhd` and `rtl/gpu_hw_pkg.vhd` are generated from ordo and
-committed: never hand-edit them; change ordo, bump the pin, `make gen-isa`.
-`gpu_types_gen_pkg.vhd` is currently hand-maintained (see README).
+`rtl/gpu_isa_pkg.vhd`, `rtl/gpu_types_gen_pkg.vhd` and `rtl/gpu_hw_pkg.vhd`
+are generated from ordo and committed: never hand-edit them; change ordo,
+bump the pin, `make gen-isa`. ordo is the source of truth for the ISA and
+hardware structures; RTL-internal records use names that do not collide
+(e.g. `pb_param_hdr_t` vs the spec's `pb_header_t`).
 
 ## ECP5 FPGA
 
