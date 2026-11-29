@@ -4,7 +4,7 @@
 -- bar0_mmio.vhd
 -- Standard: VHDL-2008
 -- GPU BAR0 MMIO register interface (AXI4-Lite slave)
--- Reference: design.md section 3
+-- Register map: DESIGN.md section 4 (BAR0 registers)
 
 library ieee;
 use ieee.std_logic_1164.all;

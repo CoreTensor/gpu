@@ -59,9 +59,10 @@ GPU_RTL := $(GPU_DIR)/rtl/bar0_mmio.vhd \
            $(GPU_DIR)/rtl/gfx_scanout.vhd \
            $(GPU_DIR)/rtl/gpu_top.vhd
 
-# FPGA/test helpers (pixel CRC sink, lite DMA arbiter, BRAM AXI slave) used by
-# the ECP5 megatest and tb_gpu_top_pipe.  g6 listed them in GPU_RTL; they are
-# kept separate so integrations (soc) only pull in the GPU itself.
+# FPGA/test helpers: the BRAM AXI slave used by the ECP5 megatest and
+# tb_gpu_top_pipe, plus a pixel CRC sink and lite DMA arbiter that only their
+# own unit tests instantiate.  Kept separate from GPU_RTL so integrations
+# (soc) only pull in the GPU itself.
 GPU_FPGA_HELPERS := $(GPU_DIR)/fpga/ecp5/gpu_crc_pixel_sink.vhd \
                     $(GPU_DIR)/fpga/ecp5/gpu_dma_arb_lite.vhd \
                     $(COMMON_DIR)/rtl/eth_bram_axi_slave.vhd

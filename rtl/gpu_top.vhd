@@ -40,7 +40,7 @@ entity gpu_top is
         s_axi_in        : in  axi4lite_slave_in_t;
         s_axi_out       : out axi4lite_slave_out_t;
 
-        -- AXI4 64-bit master (DMA to system memory)
+        -- AXI4 128-bit master (DMA to system memory)
         m_axi_out       : out axi4_m2s_t;
         m_axi_in        : in  axi4_s2m_t;
 
@@ -1456,7 +1456,7 @@ begin
                         others          => '1');
 
     ---------------------------------------------------------------------------
-    -- DMA Arbiter: 11 read channels, 7 write channels → single AXI4-64 master
+    -- DMA Arbiter: 11 read channels, 7 write channels → single AXI4-128 master
     ---------------------------------------------------------------------------
     u_dma_arb : entity work.dma_arbiter
         generic map (
