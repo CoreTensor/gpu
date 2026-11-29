@@ -22,7 +22,13 @@ gen-isa` regenerates them after an ordo pin update and `make check-isa` (part
 of `make check`, skipped when cargo or the ordo checkout is absent) fails if
 they drift.
 
-FPGA bring-up plan and status: [docs/gpu-plan.md](docs/gpu-plan.md).
+## Documentation
+
+- [DESIGN.md](DESIGN.md): architecture, command formats, register map, and
+  the ECP5 FPGA harness
+- [ROADMAP.md](ROADMAP.md): remaining FPGA bring-up steps, area estimates,
+  risks, and integration work
+- [CONTRIBUTING.md](CONTRIBUTING.md): where issues and changes go, workflow
 
 ## Blocks (`rtl/`)
 
@@ -66,12 +72,12 @@ Live dependency checkouts: `make check RTL_BUILD=../rtl-build COMMON=../common`.
 
 FPGA (ECP5-5G EVN, Docker): `make docker-gpu-test-ecp5`, then
 `make program-gpu-test`. The FPGA build uses reduced generics (1 SM, 4
-lanes); see `docs/gpu-plan.md`.
+lanes); see [DESIGN.md](DESIGN.md).
 
 ## Validation status
 
 - Simulation (GHDL): 61/61 testbenches pass.
-- FPGA: phased bring-up on the ECP5-5G EVN per `docs/gpu-plan.md` (full
+- FPGA: phased bring-up on the ECP5-5G EVN per [ROADMAP.md](ROADMAP.md) (full
   command pipeline, phase 6).
 - Not silicon-validated.
 
