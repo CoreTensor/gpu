@@ -25,7 +25,7 @@
 --   0x1000-0x1FFF: Copy engine target region
 --
 -- LED protocol:
---   LED7: heartbeat (~0.6 Hz at 12 MHz)
+--   LED7: heartbeat (~2.8 s period at 12 MHz)
 --   LED6:0: current test number during run
 --   Knight rider sweep: ALL PASS
 --   All-on: FAIL

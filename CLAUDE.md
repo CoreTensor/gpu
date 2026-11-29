@@ -7,7 +7,7 @@ SPDX-License-Identifier: CERN-OHL-S-2.0
 
 ## Project Overview
 
-gpu: GPU (command processor, VM, SIMD SM cluster, tile-based graphics pipeline, scanout) implementing the ordo ISA. See README.md.
+gpu: GPU (command processor, VM, SIMD SM cluster, tile-based graphics pipeline, scanout) implementing the ordo ISA. See README.md; architecture in DESIGN.md, future work in ROADMAP.md.
 
 **Language constraint:** VHDL-2008 only (Verilog only for ECP5 PLL wrappers).
 
@@ -47,6 +47,8 @@ the bitstream path and its SHA256.
 
 ## Policies
 
+- Known bugs are listed in BUGS.md. Record a bug you find but do not fix
+  there; the commit that fixes a bug deletes its entry.
 - If the test is correct, fix the RTL. Run `make check` before committing.
 - Generic build changes go to rtl-build; shared packages to common.
 - New files carry the SPDX header (copyright CoreTensor Inc.,
