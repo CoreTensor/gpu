@@ -51,7 +51,7 @@ they drift.
 |---|---|
 | `tests/vunit/` | 61 self-checking testbenches: every block, PCIe config, `gpu_top` pipelines, end-to-end compute kernels (ALU ops, atomics, memory widths, predication/shared memory), graphics |
 | `fpga/ecp5/gpu_megatest.vhd` | ECP5 megatest: `gpu_top` (graphics disabled) driven through the full command pipeline, results checked by LEDs |
-| `fpga/ecp5/gpu_crc_pixel_sink.vhd`, `gpu_dma_arb_lite.vhd` | Megatest helpers (pixel CRC sink, lite DMA arbiter), also used by `tb_gpu_top_pipe` |
+| `fpga/ecp5/gpu_crc_pixel_sink.vhd`, `gpu_dma_arb_lite.vhd` | FPGA helpers (pixel CRC sink, lite DMA arbiter); currently instantiated only by their own unit tests |
 | `fpga/ecp5/gpu_pll_top.v`, `ecp5.mk` | PLL wrapper and synthesis targets |
 
 `sources.mk` exports `GPU_PKGS`, `GPU_RTL` and `GPU_FPGA_HELPERS` (compile

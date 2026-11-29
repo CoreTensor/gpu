@@ -19,10 +19,10 @@ problems with records, not a design feature.
 ## 1. Integration scope
 
 `gpu_top` instantiates the full command path and compute path. Several
-blocks exist as standalone, unit-tested entities that nothing instantiates
-yet:
+blocks exist as standalone entities that nothing instantiates yet; all of
+them have unit tests except `gfx_prim_assembly`, which has none:
 
-| Integrated in `gpu_top` | Standalone (unit-tested only) |
+| Integrated in `gpu_top` | Standalone (not instantiated) |
 |---|---|
 | `pci_cfg_msix`, `msix_engine`, `dma_arbiter` (from `common`) | `sm_scheduler`, `sm_wave_state`, `sm_coalescer` |
 | `bar0_mmio`, `gpu_doorbells`, `queue_manager` | `gfx_prim_assembly`, `gfx_tri_setup`, `gfx_tile_binner`, `gfx_tile_ctrl` |
@@ -80,7 +80,7 @@ versus the spec's `pb_header_t`).
 ```
 
 Ports: AXI4-Lite slave (BAR0), AXI4 master for DMA (`AXI4_DATA_WIDTH` = 128
-in `common`; the entity comment calling it 64-bit is stale), AXI4-Lite
+in `common`), AXI4-Lite
 master for MSI-X writes, PCIe configuration access, BAR0 decode outputs,
 `pixel_clk`/`pixel_rst` and the `vid_*` outputs, an `irq` output, and a
 test-harness sideband (queue descriptor load, external doorbell write,
@@ -107,21 +107,22 @@ request constants.
 
 **PCIe configuration** (`pci_cfg_msix` from `common`): vendor 0x1234,
 device 0x0200, class 0x030200, 64-bit 64 KB BAR0, MSI-X capability at 0x50
-with 6 vectors, power-management capability at 0x60.
+with 6 vectors (table at BAR0 0x2000, PBA at 0x3000), power-management
+capability at 0x60.
 
 **BAR0 registers** (`bar0_mmio`, AXI4-Lite, 32-bit):
 
 | Offset | Register | Access |
 |---|---|---|
 | 0x0000 | DEVICE_ID (`GPU_DEVICE_ID_VAL`) | RO |
-| 0x0004 | DEVICE_CAPS (bits 11:8 = SM count, bits 7:4 = engine mask) | RO |
+| 0x0004 | DEVICE_CAPS (bits 11:8 = SM count, bits 6:4 = engine mask) | RO |
 | 0x0010 / 0x0014 | CTX_TABLE_BASE lo/hi | RW |
 | 0x0018 | CTX_TABLE_SIZE | RW |
 | 0x0020 | INTR_STATUS: sticky OR of engine interrupt pulses, write-1-to-clear | RW1C |
 | 0x0024 | INTR_ENABLE | RW |
 | 0x0030 | TLB_GLOBAL_INV: any write pulses a global TLB invalidate | WO |
 | 0x0040-0x004C | GFX_STATUS, GFX_PERF_TRIS/FRAGS/PIX (inputs tied to 0) | RO |
-| 0x1000-0x107C | Doorbells, one 32-bit slot per queue (see below) | WO |
+| 0x1000-0x107C | Doorbells, one 32-bit slot per queue (snooped by `gpu_top`; `bar0_mmio` ignores them and reads return 0) | WO |
 | 0x2000 | SCANOUT_CTRL (bit 0 = enable) | RW |
 | 0x2004 / 0x2008 | FB_BASE lo/hi | RW |
 | 0x200C | FB_STRIDE (scanout uses bits 15:0) | RW |
@@ -139,8 +140,8 @@ snoop of BAR0 AXI writes to 0x1000-0x107F (address and data must be valid in
 the same cycle; once per transaction), and the external sideband.
 
 **Interrupts**: six sources map to MSI-X vectors (`gpu_hw_pkg`):
-CMD_DONE (0, DISPATCH accepted by `compute_frontend`), FAULT (1, fault entry
-written), FENCE (2, SIGNAL_FENCE complete), COPY_DONE (3), VSYNC (4),
+CMD_DONE (0, `compute_frontend` completes a DISPATCH: all workgroups handed
+to SMs, or a validation/DMA fault), FAULT (1, fault entry written), FENCE (2, SIGNAL_FENCE complete), COPY_DONE (3), VSYNC (4),
 RENDERPASS_DONE (5). The same pulses feed `msix_engine`, the INTR_STATUS
 register, and `irq`, which is the AND of the instantaneous pulse vector with
 INTR_ENABLE.
@@ -247,7 +248,8 @@ permission (`FAULT_PERM_VIOLATION`). The response carries PA, VMID and VA.
 
 **TLB** (`vm_tlb`, `NUM_ENTRIES` = 32 in `gpu_top`): fully associative,
 registered one-cycle lookup tagged by VMID and VPN (VA[47:12]), PPN
-PA[51:12], 5 permission bits checked per access type, FIFO replacement.
+PA[51:12], 5 permission bits stored (read, write and exec checked against
+the access type), FIFO replacement.
 Invalidation by VMID, by VA, or global. In `gpu_top` it is filled from
 successful walker responses with all permissions set and invalidated by
 BAR0 TLB_GLOBAL_INV or the TLB_INV command; its lookup port is idle.
@@ -265,8 +267,8 @@ CTX_TABLE_BASE as the ring base and a fixed 4 KB ring size.
 **Execution model** (`sm_cluster`, generics `G_LANES`, `G_WAVES`, `G_REGS`,
 `G_SHARED_MEM`, `G_ENABLE_FLOAT`): one workgroup at a time, one instruction
 at a time, as a multi-cycle FSM (IDLE, INIT_WAVES, FETCH_REQ, FETCH_DATA,
-DECODE, REG_READ, EXECUTE, then a unit wait state or BRANCH, WRITEBACK,
-RETIRE, DONE, FAULT). There is no instruction cache: every instruction is a
+DECODE, REG_READ, EXECUTE, then a unit wait state (LSU, SMEM, ATOM_READ_RD /
+ATOM, FLOAT) or BRANCH / BRANCH_EVAL, WRITEBACK, RETIRE, DONE, FAULT). There is no instruction cache: every instruction is a
 one-beat DMA read at `PC & ~0xF`, and the word is selected by PC[3:2]. All
 waves of the workgroup start at `kernel_addr[31:0] + entry_pc` with all lanes
 enabled. The current wave runs until RET; RETIRE then switches to the lowest
@@ -294,7 +296,8 @@ by subop, result to a predicate register) and QUAD_SHFL (swap within
 2x2 quads in X or Y, by subop bit 0). Float operations go through one shared
 single-lane unit that iterates over lanes: FADD, FSUB, FMUL, I2F, F2I, FMIN,
 FMAX, FCMP (result to a predicate register), FRCP and FRSQ (256-entry LUT
-seed plus two Newton-Raphson iterations), FSQRT (x times rsqrt(x)). Inputs
+seed, two tables by exponent parity for FRSQ, plus two Newton-Raphson
+iterations), FSQRT (x times rsqrt(x)). Inputs
 and results flush denormals to zero. With `G_ENABLE_FLOAT = false` the float
 unit is removed. TEX and INTERP decode as legal but have no execution path;
 they take the generic ALU write-back, which writes zero.
@@ -336,7 +339,7 @@ rd.
 **Standalone SM blocks** (not instantiated): `sm_scheduler` picks the next
 ready wave round-robin (valid, not waiting at a barrier, scoreboard clear);
 `sm_wave_state` holds per-wave state, a free-list bitmap and reconvergence
-stacks of depth `GPU_RECONV_DEPTH`; `sm_coalescer` groups per-lane addresses
+stacks of depth `RECONV_DEPTH` (generic, default 8); `sm_coalescer` groups per-lane addresses
 by 16-byte line and issues one DMA transaction per unique line.
 
 ## 9. Graphics and scanout
@@ -383,7 +386,8 @@ write channel 5) and counters for cycles, dispatches, wave completions,
 stalls and fences, plus debug knob inputs. In `gpu_top` it is instantiated
 with tracing disabled and its counter outputs unconnected; `gpu_top`'s own
 `dbg_progress` output is a sticky high-water mark of command-pipeline
-progress (doorbell, grant, command fetch, dispatch, workgroup, SM0 done).
+progress: 1 doorbell write, 2 GFXC grant, 4 GFXC command valid, 5 DISPATCH
+handshake with `compute_frontend`, 6 workgroup valid, 7 SM0 done.
 
 ## 11. Clocking and reset
 
@@ -455,7 +459,9 @@ LED protocol (active-low outputs):
   LSU sub-state).
 
 Helpers: `gpu_crc_pixel_sink.vhd` computes a CRC32 (polynomial 0x04C11DB7)
-over active `vid_pixel` values per frame and latches it at vsync, as a
-display substitute; `gpu_dma_arb_lite.vhd` is a minimal 2-read/1-write DMA
-arbiter. Both are also used by `tb_gpu_top_pipe`. Synthesis targets live in
+over active `vid_pixel` values per frame and latches it on the vsync falling
+edge, as a display substitute; `gpu_dma_arb_lite.vhd` is a minimal
+2-read/1-write single-beat DMA arbiter. Neither is instantiated by
+`gpu_megatest` or by any testbench other than its own unit test
+(`tb_gpu_crc_pixel_sink`, `tb_gpu_dma_arb_lite`). Synthesis targets live in
 `fpga/ecp5/ecp5.mk`.
