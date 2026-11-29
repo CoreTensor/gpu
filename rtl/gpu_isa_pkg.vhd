@@ -8,7 +8,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-
 use work.safe_numeric_pkg.all;
 
 package gpu_isa_pkg is
@@ -290,27 +289,27 @@ package gpu_isa_pkg is
     ---------------------------------------------------------------------------
     -- Stencil Op
     ---------------------------------------------------------------------------
-    constant STENCIL_KEEP      : natural := 0;
-    constant STENCIL_ZERO      : natural := 1;
-    constant STENCIL_REPLACE   : natural := 2;
-    constant STENCIL_INCR      : natural := 3;
-    constant STENCIL_DECR      : natural := 4;
-    constant STENCIL_INVERT    : natural := 5;
+    constant STENCIL_KEEP           : natural := 0;
+    constant STENCIL_ZERO           : natural := 1;
+    constant STENCIL_REPLACE        : natural := 2;
+    constant STENCIL_INCR           : natural := 3;
+    constant STENCIL_DECR           : natural := 4;
+    constant STENCIL_INVERT         : natural := 5;
 
     ---------------------------------------------------------------------------
     -- Shader Type
     ---------------------------------------------------------------------------
-    constant SHADER_COMPUTE    : natural := 0;
-    constant SHADER_VERTEX     : natural := 1;
-    constant SHADER_FRAGMENT   : natural := 2;
+    constant SHADER_COMPUTE        : natural := 0;
+    constant SHADER_VERTEX         : natural := 1;
+    constant SHADER_FRAGMENT       : natural := 2;
 
     ---------------------------------------------------------------------------
     -- Varying Format
     ---------------------------------------------------------------------------
-    constant VARYING_FLOAT32   : natural := 0;
-    constant VARYING_INT32     : natural := 1;
-    constant VARYING_UINT32    : natural := 2;
-    constant VARYING_FLOAT16X2 : natural := 3;
+    constant VARYING_FLOAT32        : natural := 0;
+    constant VARYING_INT32          : natural := 1;
+    constant VARYING_UINT32         : natural := 2;
+    constant VARYING_FLOAT16X2      : natural := 3;
 
     ---------------------------------------------------------------------------
     -- Utility: safe integer conversion for simulation

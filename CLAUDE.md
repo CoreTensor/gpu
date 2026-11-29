@@ -19,7 +19,7 @@ tests/vunit/    tb_<module>.vhd testbenches (auto-discovered), skip lists in tes
 fpga/ecp5/      ECP5 test harnesses and ecp5.mk targets
 sources.mk      compile-order manifest (GPU_PKGS, GPU_RTL, GPU_FPGA_HELPERS)
 gpu.mk        project rules; Makefile: thin entry point
-rtl-build/ common/   pinned submodules
+rtl-build/ common/ ordo/   pinned submodules (ordo: ISA spec, only for gen-isa/check-isa)
 ```
 
 ## Build
@@ -29,6 +29,12 @@ make check                              # lint (--warn-error) + unit tests
 make unit-test MODULE=gpu_e2e_alu_ops       # one testbench
 make check RTL_BUILD=../rtl-build COMMON=../common   # live dependency checkouts
 ```
+
+## ISA packages
+
+`rtl/gpu_isa_pkg.vhd` and `rtl/gpu_hw_pkg.vhd` are generated from ordo and
+committed: never hand-edit them; change ordo, bump the pin, `make gen-isa`.
+`gpu_types_gen_pkg.vhd` is currently hand-maintained (see README).
 
 ## ECP5 FPGA
 

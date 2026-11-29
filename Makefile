@@ -7,6 +7,8 @@
 # with a live checkout, e.g. make check RTL_BUILD=../rtl-build
 RTL_BUILD ?= rtl-build
 COMMON    ?= common
+# ordo (ISA spec, Rust) is only needed for make gen-isa / check-isa
+ORDO      ?= ordo
 CT_DEPS   := RTL_BUILD COMMON
 ifeq ($(wildcard $(RTL_BUILD)/mk/core.mk),)
 .DEFAULT_GOAL := help

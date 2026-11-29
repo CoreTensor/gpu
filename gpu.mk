@@ -15,8 +15,9 @@ GPU_VHDL_ALL := $(COMMON_PKGS) $(PCI_PKGS) $(PCI_RTL) $(GPU_PKGS) $(GPU_RTL) $(G
 $(eval $(call GROUP_RULES,gpu,GPU,tests))
 
 include fpga/ecp5/ecp5.mk
+include isa.mk
 
-check: check-gpu
+check: check-gpu check-isa
 lint: lint-gpu
 analyze: analyze-gpu
 unit-tests: unit-tests-gpu
