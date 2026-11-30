@@ -3,89 +3,73 @@ SPDX-FileCopyrightText: 2026 CoreTensor Inc.
 SPDX-License-Identifier: CERN-OHL-S-2.0
 -->
 
-# gpu design
+# GPU architecture and integration
 
-This document describes the RTL in `rtl/` as it is wired today. The
-instruction set, command packets and hardware structures are specified by
-ordo (the `ordo/` submodule); this file covers how the hardware implements
-them. Remaining bring-up work and other future work are in
-[ROADMAP.md](ROADMAP.md).
+The GPU separates command intake from shader execution and memory
+movement. A queue manager grants ready host rings to three command
+streamers. Each streamer decodes packets and hands work to the relevant
+engine. Workgroups run on the SM cluster, while bulk copies and scanout
+use dedicated data paths. A shared DMA master carries host-memory
+traffic. [Ordo](https://github.com/CoreTensor/ordo) defines the command,
+shader and host-visible structures.
 
-Entity names match file names (`rtl/<entity>.vhd`). All logic is VHDL-2008.
-Many processes drive decomposed record fields and rebuild the records with
-concurrent assignments; this is a deliberate workaround for GHDL synthesis
-problems with records, not a design feature.
-
-## 1. Integration scope
-
-`gpu_top` instantiates the full command path and compute path. Several
-blocks exist as standalone entities that nothing instantiates yet; all of
-them have unit tests except `gfx_prim_assembly`, which has none:
-
-| Integrated in `gpu_top` | Standalone (not instantiated) |
-|---|---|
-| `pci_cfg_msix`, `msix_engine`, `dma_arbiter` (from `common`) | `sm_scheduler`, `sm_wave_state`, `sm_coalescer` |
-| `bar0_mmio`, `gpu_doorbells`, `queue_manager` | `gfx_prim_assembly`, `gfx_tri_setup`, `gfx_tile_binner`, `gfx_tile_ctrl` |
-| 3x `cmd_streamer` (with `cmd_decoder`) | `gfx_rasterizer`, `gfx_hiz`, `gfx_frag_dispatch`, `gfx_attr_buffer` |
-| `fence_unit`, `copy_engine`, `compute_frontend` | `gfx_tex_unit`, `gfx_tex_cache`, `gfx_rop`, `gfx_tile_buffer` |
-| 1-2x `sm_cluster` (decode, ALU, regfile, predicate, LSU, shared memory, barrier, atomics) | |
-| `vm_walker`, `vm_tlb`, `fault_ring_writer`, `debug_trace` | |
-| `gfx_frontend` (with `gfx_vertex_dispatch`), `gfx_scanout` (with timing and line buffer) | |
-
-Within integrated blocks, these paths are stubbed: the TLB lookup port is
-tied idle and the walker request is never driven, so engine and SM
-addresses are used as physical addresses; `debug_trace` is disabled;
-MSI-X table writes are not wired from BAR0; the graphics perf/status MMIO
-inputs are tied to zero; the `gfx_frontend` DMA ports and tile flush are
-placeholders.
-
-## 2. Packages
-
-| Package | Origin | Contents |
-|---|---|---|
-| `gpu_isa_pkg` | generated | Hardware configuration constants (`GPU_LANES`=16, `GPU_WAVE_SLOTS`=16, `GPU_MAX_REGS`=64, `GPU_PRED_REGS`=4, `GPU_RECONV_DEPTH`=8, `GPU_SHARED_MEM_SIZE`=16384, `GPU_SM_COUNT`=2, `GPU_IB_STACK_DEPTH`=4, `GPU_PAGE_SIZE`=4096, `GPU_MAX_CODE_SIZE`=65536), engine IDs, command opcodes, context/queue flags, fault codes, descriptor types, kernel-object magic/version, instruction opcodes, CMP codes, SREG indices, graphics enums |
-| `gpu_types_gen_pkg` | generated | `cmd_header_t`, `gpu_context_t`, `queue_desc_t`, `fault_entry_t`, `kernel_obj_header_t`, descriptor records, ordo's `pb_header_t` |
-| `gpu_hw_pkg` | generated | Context/queue limits (4 contexts x 8 queues = 32), MMIO offsets, `GPU_DEVICE_ID_VAL`, MSI-X vector assignment |
-| `gpu_pkg` | hand-written | `GPU_DEVICE_CAPS_VAL` (compound bitfield not yet generated) |
-| `gpu_types_pkg` | hand-written | Implementation records: PTE, TLB and walker request/response, `dispatch_info_t`, `workgroup_desc_t`, `wave_state_t` |
-| `gpu_gfx_pkg` | hand-written | Tile size (16x16), renderpass/draw descriptors, `tri_setup_t`, `frag_quad_t`, `pb_param_hdr_t`, float32 <-> s16.16 conversion |
-| `pci_gpu_pkg` | hand-written | PCI IDs, class code, BAR0 constants (used by testbenches; `gpu_top` passes literals to `pci_cfg_msix`) |
-
-The three generated packages are produced by `ordo-isatool` from
-`ordo/isa.toml` and `ordo/hw.toml` (`isa.mk`). They are committed and never
-hand-edited: change ordo, bump the pin, run `make gen-isa`. `make
-check-isa` regenerates into `work/isa-gen/` and fails on drift. RTL-internal
-records use names that do not collide with spec names (`pb_param_hdr_t`
-versus the spec's `pb_header_t`).
-
-## 3. Top level (`gpu_top`)
-
-```
- PCIe cfg ──> pci_cfg_msix                              msix_engine ──> AXI-Lite (MSI writes)
- BAR0 AXI-Lite ──> bar0_mmio ──(scanout regs)──> gfx_scanout ──> vid_* (pixel_clk)
-      │  (snoop 0x1000-0x107C)
-      v
- gpu_doorbells ──> queue_manager ──grants──> cmd_streamer x3 (GFXC, ASYNC_C, COPY)
-                                                  │ decoded commands
-                                                  v
-                                           command routing
-           ┌──────────────┬─────────────┬─────────┴──┬──────────────┬─────────────┐
-      fence_unit    compute_frontend  gfx_frontend  copy_engine   TLB_INV     WRITE_MMIO
-                          │                │                      (vm_tlb)    (doorbells)
-                          └──workgroups────┘
-                                 v  (compute has priority, round-robin over SMs)
-                          sm_cluster 0 / 1
- faults (fence, copy, compute, gfx, SM0, SM1, walker) ──> fault_ring_writer
- all DMA clients ──> dma_arbiter (11 read, 7 write, round-robin) ──> AXI4 master (128-bit)
+```mermaid
+flowchart TB
+    HOST["PCI config and BAR0"] --> QM["Doorbells and queue manager"]
+    QM --> CS["Graphics, async compute and copy streamers"]
+    CS --> COMP["Compute and vertex dispatch"]
+    CS --> COPY["Copy and fence engines"]
+    COMP --> SM["One or two SMs"]
+    CS & SM & COPY <--> DMA["Shared host DMA"]
+    DMA <--> MEM["System memory"]
+    DMA --> SCAN["Scanout DMA and line buffers"]
+    SCAN --> PIX["Pixel timing and output"]
+    CS & SM & COPY --> FAULT["Fault ring and interrupt status"]
+    FAULT --> IRQ["Interrupt message port"]
 ```
 
-Ports: AXI4-Lite slave (BAR0), AXI4 master for DMA (`AXI4_DATA_WIDTH` = 128
-in `common`), AXI4-Lite
-master for MSI-X writes, PCIe configuration access, BAR0 decode outputs,
-`pixel_clk`/`pixel_rst` and the `vid_*` outputs, an `irq` output, and a
-test-harness sideband (queue descriptor load, external doorbell write,
-done/fault strobes, `dbg_progress`, `sm0_dbg_state`). All sideband inputs
-default to inactive.
+## Integration boundary
+
+| Interface | Contract |
+| --- | --- |
+| Host configuration | PCI Type 0 config ports, BAR0 base/enable outputs and AXI4-Lite register slave. The integration routes host transactions. |
+| Data | 128-bit AXI4 with 64-bit addresses. One round-robin arbiter carries queue, copy, compute, graphics and status traffic. |
+| Interrupts | Separate AXI4-Lite master for MSI-X and a pulse IRQ output. MSI-X table programming is currently unwired. |
+| Display | Pixel clock and reset, pixel data and timing outputs. The line buffer crosses from the core to the pixel domain. |
+| Test sideband | Optional direct queue loading, doorbells, completion/fault strobes and progress probes for RTL/FPGA harnesses. |
+
+## From a host doorbell to completion
+
+1. The host configures an enabled queue, publishes a packet in its power-of-two
+   ring and updates the write pointer through the doorbell. The queue
+   manager grants a nonempty queue to the corresponding engine class.
+2. The streamer latches the producer boundary, reads the command header
+   and payload, and follows indirect buffers where present. Ownership
+   returns to the queue manager when the consumer reaches the latched
+   boundary and the indirect stack is empty.
+3. A dispatch validates a kernel object and emits workgroups. The SM
+   allocates wave slots, fetches instructions, executes SIMD operations
+   and handles load/store or shared-memory requests. A dispatch packet
+   can retire at the streamer once its workgroups are issued. Work may
+   still be executing on the SM.
+4. Copy and fence engines wait for their respective data or response
+   handshakes. Faults and progress feed the status path. Software
+   must account for the known shared-engine acknowledgement, queue
+   release and fence interactions in the current RTL.
+
+## What is connected today
+
+The full queue, command, copy and compute paths are instantiated.
+The integrated graphics front end issues vertex work, and scanout can
+independently fetch an existing framebuffer. The tile pipeline from
+primitive assembly through rasterization, texture and render output
+remains standalone. The integrated SM has its own wave sequencing and
+LSU; standalone reconvergence and coalescing blocks are outside that
+path. The TLB lookup and walker request are idle, so engine addresses
+are physical. Trace logic is instantiated with tracing disabled.
+See [BUGS.md](BUGS.md) and [ROADMAP.md](ROADMAP.md).
+
+## Host DMA channels
 
 DMA channel map (`dma_arbiter`, `G_ROUND_ROBIN => true`):
 
@@ -103,7 +87,7 @@ DMA requests carry a 64-bit address and a beat count (1-256); each beat is
 16 bytes. Unused channels (no SM1, no graphics) are tied to the idle
 request constants.
 
-## 4. Host interface
+## Host interface
 
 **PCIe configuration** (`pci_cfg_msix` from `common`): vendor 0x1234,
 device 0x0200, class 0x030200, 64-bit 64 KB BAR0, MSI-X capability at 0x50
@@ -146,7 +130,7 @@ RENDERPASS_DONE (5). The same pulses feed `msix_engine`, the INTR_STATUS
 register, and `irq`, which is the AND of the instantaneous pulse vector with
 INTR_ENABLE.
 
-## 5. Command processor
+## Command processor
 
 **Queue manager** (`queue_manager`): 32 queue slots holding ring base, ring
 size, flags, rptr and wptr. A doorbell update on a loaded slot sets its wptr
@@ -208,7 +192,7 @@ all workgroups of a DISPATCH have been handed to SMs (not when they finish);
 all vertex waves of a DRAW have been handed to SMs; END_RENDERPASS has
 pulsed RENDERPASS_DONE.
 
-## 6. Engines
+## Engines
 
 **Fence unit** (`fence_unit`): SIGNAL_FENCE writes the 64-bit value as one
 16-byte beat with byte strobes selecting the 8-byte half given by address
@@ -237,7 +221,7 @@ in threads; workgroup counts per axis come from three sequential 16-cycle
 restoring divisions (`ceil(grid / group)`). Workgroups are emitted X
 innermost as `workgroup_desc_t` (shader type CS).
 
-## 7. Virtual memory
+## Virtual memory
 
 **Walker** (`vm_walker`): 4-level walk (L4 to L1) over a 48-bit VA with
 9-bit indices and 4 KB pages. Each level issues a single-beat read and takes
@@ -262,7 +246,7 @@ reason, engine, VMID, VA; beat 1: info), advances a monotonic wptr modulo
 the ring size and pulses the FAULT interrupt. `gpu_top` currently supplies
 CTX_TABLE_BASE as the ring base and a fixed 4 KB ring size.
 
-## 8. SM cluster
+## SM cluster
 
 **Execution model** (`sm_cluster`, generics `G_LANES`, `G_WAVES`, `G_REGS`,
 `G_SHARED_MEM`, `G_ENABLE_FLOAT`): one workgroup at a time, one instruction
@@ -342,7 +326,7 @@ ready wave round-robin (valid, not waiting at a barrier, scoreboard clear);
 stacks of depth `RECONV_DEPTH` (generic, default 8); `sm_coalescer` groups per-lane addresses
 by 16-byte line and issues one DMA transaction per unique line.
 
-## 9. Graphics and scanout
+## Graphics and scanout
 
 **Integrated front end** (`gfx_frontend`): BEGIN_RENDERPASS latches a
 `renderpass_desc_t` and enters the render pass; DRAW or END_RENDERPASS
@@ -379,7 +363,7 @@ beat, in bursts split at 4 KB and 256 beats, into `gfx_scanout_linebuf`
 `pixel_clk`). Frame start and vsync cross to the core domain as toggles
 through two-flop synchronizers; vsync raises the VSYNC interrupt.
 
-## 10. Debug trace
+## Debug trace
 
 `debug_trace` contains a trace-ring writer (event entries to memory over DMA
 write channel 5) and counters for cycles, dispatches, wave completions,
@@ -389,14 +373,14 @@ with tracing disabled and its counter outputs unconnected; `gpu_top`'s own
 progress: 1 doorbell write, 2 GFXC grant, 4 GFXC command valid, 5 DISPATCH
 handshake with `compute_frontend`, 6 workgroup valid, 7 SM0 done.
 
-## 11. Clocking and reset
+## Clocking and reset
 
 The core runs on a single clock `clk` with a synchronous, active-high `rst`.
 The only other domain is
 `pixel_clk` / `pixel_rst`, used by the scanout timing generator and the read
 side of the line buffer. There are no other clock-domain crossings.
 
-## 12. Parameters
+## Parameters
 
 | Generic | Entity | Default | Meaning |
 |---|---|---|---|
@@ -412,7 +396,7 @@ side of the line buffer. There are no other clock-domain crossings.
 
 `GPU_DEVICE_CAPS_VAL` reports 2 SMs regardless of `G_NUM_SM`.
 
-## 13. ECP5 FPGA harness
+## ECP5 FPGA harness
 
 `fpga/ecp5/gpu_megatest.vhd` is a pure-RTL test harness (no CPU) for the
 ECP5-5G evaluation board, which has no display output, only 8 LEDs. It
@@ -465,3 +449,27 @@ edge, as a display substitute; `gpu_dma_arb_lite.vhd` is a minimal
 `gpu_megatest` or by any testbench other than its own unit test
 (`tb_gpu_crc_pixel_sink`, `tb_gpu_dma_arb_lite`). Synthesis targets live in
 `fpga/ecp5/ecp5.mk`.
+
+## ISA and source reference
+
+| Package | Origin | Contents |
+|---|---|---|
+| `gpu_isa_pkg` | generated | Hardware configuration constants (`GPU_LANES`=16, `GPU_WAVE_SLOTS`=16, `GPU_MAX_REGS`=64, `GPU_PRED_REGS`=4, `GPU_RECONV_DEPTH`=8, `GPU_SHARED_MEM_SIZE`=16384, `GPU_SM_COUNT`=2, `GPU_IB_STACK_DEPTH`=4, `GPU_PAGE_SIZE`=4096, `GPU_MAX_CODE_SIZE`=65536), engine IDs, command opcodes, context/queue flags, fault codes, descriptor types, kernel-object magic/version, instruction opcodes, CMP codes, SREG indices, graphics enums |
+| `gpu_types_gen_pkg` | generated | `cmd_header_t`, `gpu_context_t`, `queue_desc_t`, `fault_entry_t`, `kernel_obj_header_t`, descriptor records, ordo's `pb_header_t` |
+| `gpu_hw_pkg` | generated | Context/queue limits (4 contexts x 8 queues = 32), MMIO offsets, `GPU_DEVICE_ID_VAL`, MSI-X vector assignment |
+| `gpu_pkg` | hand-written | `GPU_DEVICE_CAPS_VAL` (compound bitfield not yet generated) |
+| `gpu_types_pkg` | hand-written | Implementation records: PTE, TLB and walker request/response, `dispatch_info_t`, `workgroup_desc_t`, `wave_state_t` |
+| `gpu_gfx_pkg` | hand-written | Tile size (16x16), renderpass/draw descriptors, `tri_setup_t`, `frag_quad_t`, `pb_param_hdr_t`, float32 <-> s16.16 conversion |
+| `pci_gpu_pkg` | hand-written | PCI IDs, class code, BAR0 constants (used by testbenches; `gpu_top` passes literals to `pci_cfg_msix`) |
+
+The three generated packages are produced by `ordo-isatool` from
+`ordo/isa.toml` and `ordo/hw.toml` (`isa.mk`). They are committed and never
+hand-edited: change ordo, bump the pin, run `make gen-isa`. `make
+check-isa` regenerates into `work/isa-gen/` and fails on drift. RTL-internal
+records use names that do not collide with spec names (`pb_param_hdr_t`
+versus the spec's `pb_header_t`).
+
+See [gpu_top](rtl/gpu_top.vhd) for wiring and [sources.mk](sources.mk)
+for compile order. The enabled GHDL suite and the generated-interface
+check run with `make check`. The ECP5 harness exercises
+a reduced compute configuration with a BRAM memory model.
